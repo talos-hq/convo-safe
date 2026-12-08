@@ -1,4 +1,4 @@
-use crate::{Error, Keybox, RedactionOptions, SessionId};
+use crate::{Error, Keybox, RedactionOptions, SessionId, redact_json_one_way, redact_one_way};
 use pyo3::{
     exceptions::{PyRuntimeError, PyValueError},
     prelude::*,
@@ -8,11 +8,42 @@ use zeroize::Zeroizing;
 
 fn python_error(error: Error) -> PyErr {
     match error {
-        Error::InvalidKey | Error::InvalidType | Error::InvalidSecret | Error::UnknownSession => {
-            PyValueError::new_err(error.to_string())
-        }
+        Error::InvalidKey
+        | Error::InvalidType
+        | Error::InvalidSecret
+        | Error::UnknownSession
+        | Error::InvalidJson => PyValueError::new_err(error.to_string()),
         _ => PyRuntimeError::new_err(error.to_string()),
     }
+}
+
+#[pyfunction]
+#[pyo3(name = "redact_one_way", signature = (text, *, redact_email = false, redact_long_ids = false))]
+fn py_redact_one_way(text: &str, redact_email: bool, redact_long_ids: bool) -> String {
+    redact_one_way(
+        text,
+        RedactionOptions {
+            redact_email,
+            redact_long_ids,
+        },
+    )
+}
+
+#[pyfunction]
+#[pyo3(name = "redact_json_one_way", signature = (text, *, redact_email = false, redact_long_ids = false))]
+fn py_redact_json_one_way(
+    text: &str,
+    redact_email: bool,
+    redact_long_ids: bool,
+) -> PyResult<String> {
+    redact_json_one_way(
+        text,
+        RedactionOptions {
+            redact_email,
+            redact_long_ids,
+        },
+    )
+    .map_err(python_error)
 }
 
 #[pyclass(unsendable, name = "Keybox", module = "convo_safe")]
@@ -93,22 +124,63 @@ impl PythonKeybox {
             .map_err(python_error)
     }
 
-    #[pyo3(signature = (session, text, *, redact_email = false))]
-    fn redact(&mut self, session: SessionId, text: &str, redact_email: bool) -> PyResult<String> {
+    #[pyo3(signature = (session, text, *, redact_email = false, redact_long_ids = false))]
+    fn redact(
+        &mut self,
+        session: SessionId,
+        text: &str,
+        redact_email: bool,
+        redact_long_ids: bool,
+    ) -> PyResult<String> {
         self.0
-            .redact_with_options(session, text, RedactionOptions { redact_email })
+            .redact_with_options(
+                session,
+                text,
+                RedactionOptions {
+                    redact_email,
+                    redact_long_ids,
+                },
+            )
             .map_err(python_error)
     }
 
-    #[pyo3(signature = (session, text, *, redact_email = false))]
+    #[pyo3(signature = (session, text, *, redact_email = false, redact_long_ids = false))]
     fn redact_model_text(
         &mut self,
         session: SessionId,
         text: &str,
         redact_email: bool,
+        redact_long_ids: bool,
     ) -> PyResult<String> {
         self.0
-            .redact_model_text(session, text, RedactionOptions { redact_email })
+            .redact_model_text(
+                session,
+                text,
+                RedactionOptions {
+                    redact_email,
+                    redact_long_ids,
+                },
+            )
+            .map_err(python_error)
+    }
+
+    #[pyo3(signature = (session, text, *, redact_email = false, redact_long_ids = false))]
+    fn redact_json(
+        &mut self,
+        session: SessionId,
+        text: &str,
+        redact_email: bool,
+        redact_long_ids: bool,
+    ) -> PyResult<String> {
+        self.0
+            .redact_json(
+                session,
+                text,
+                RedactionOptions {
+                    redact_email,
+                    redact_long_ids,
+                },
+            )
             .map_err(python_error)
     }
 
@@ -132,5 +204,7 @@ impl PythonKeybox {
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PythonKeybox>()?;
+    module.add_function(wrap_pyfunction!(py_redact_one_way, module)?)?;
+    module.add_function(wrap_pyfunction!(py_redact_json_one_way, module)?)?;
     Ok(())
 }

@@ -35,8 +35,11 @@ pub type SessionId = i64;
 /// Options for automatic detection. Explicit mappings and replay are independent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RedactionOptions {
-    /// Replace detected email addresses as complete, reversible spans.
+    /// Replace detected email addresses as complete spans.
     pub redact_email: bool,
+    /// Replace bare 9+ digit numeric identifiers (run/job/account IDs) that
+    /// trigger upstream sensitive-info guardrails such as OpenRouter's 403.
+    pub redact_long_ids: bool,
 }
 type Result<T> = std::result::Result<T, Error>;
 
@@ -55,6 +58,7 @@ pub enum SecretType {
     IpAddress,
     PersonName,
     Address,
+    NumericId,
 }
 
 impl SecretType {
@@ -72,6 +76,7 @@ impl SecretType {
             Self::IpAddress => "IP_ADDRESS",
             Self::PersonName => "PERSON_NAME",
             Self::Address => "ADDRESS",
+            Self::NumericId => "NUMERIC_ID",
         }
     }
 }
@@ -93,6 +98,7 @@ impl FromStr for SecretType {
             "IP_ADDRESS" => Ok(Self::IpAddress),
             "PERSON_NAME" => Ok(Self::PersonName),
             "ADDRESS" => Ok(Self::Address),
+            "NUMERIC_ID" => Ok(Self::NumericId),
             _ => Err(Error::InvalidType),
         }
     }
@@ -112,6 +118,7 @@ pub enum Error {
     SessionFinalized,
     OutputLimit,
     InvalidMarker,
+    InvalidJson,
 }
 
 impl fmt::Display for Error {
@@ -128,7 +135,72 @@ impl fmt::Display for Error {
             Self::SessionFinalized => "session replay is finalized",
             Self::OutputLimit => "restored message exceeds output capacity",
             Self::InvalidMarker => "redacted text contains an invalid or unresolved placeholder",
+            Self::InvalidJson => "input is not valid JSON",
         })
+    }
+}
+
+/// One-way keyless redaction: replaces detected sensitive spans with JSON-safe
+/// `[REDACTED:<KIND>]` tokens without any Keybox, sidecar, or master key.
+pub fn redact_one_way(input: &str, options: RedactionOptions) -> String {
+    redact_one_way_field(None, input, options)
+}
+
+fn redact_one_way_field(field_key: Option<&str>, input: &str, options: RedactionOptions) -> String {
+    let spans = scanner::matches_field(field_key, input, options);
+    if spans.is_empty() {
+        return input.to_owned();
+    }
+    let mut result = String::with_capacity(input.len());
+    let mut cursor = 0;
+    for (start, end, kind) in spans {
+        result.push_str(&input[cursor..start]);
+        result.push_str("[REDACTED:");
+        result.push_str(kind.name());
+        result.push(']');
+        cursor = end;
+    }
+    result.push_str(&input[cursor..]);
+    result
+}
+
+/// One-way keyless JSON-aware redaction: walks parsed JSON values so string
+/// values are safely escaped and sensitive JSON numbers (such as phone numbers
+/// or long IDs) become valid JSON string placeholders instead of corrupting
+/// JSON syntax.
+pub fn redact_json_one_way(input: &str, options: RedactionOptions) -> Result<String> {
+    let mut value: serde_json::Value =
+        serde_json::from_str(input).map_err(|_| Error::InvalidJson)?;
+    redact_json_value_one_way(None, &mut value, options);
+    serde_json::to_string(&value).map_err(|_| Error::InvalidJson)
+}
+
+fn redact_json_value_one_way(
+    field_key: Option<&str>,
+    value: &mut serde_json::Value,
+    options: RedactionOptions,
+) {
+    match value {
+        serde_json::Value::String(text) => {
+            *text = redact_one_way_field(field_key, text, options);
+        }
+        serde_json::Value::Number(num) => {
+            let raw = num.to_string();
+            if !scanner::matches_field(field_key, &raw, options).is_empty() {
+                *value = serde_json::Value::String(redact_one_way_field(field_key, &raw, options));
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                redact_json_value_one_way(field_key, item, options);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for (key, entry) in map.iter_mut() {
+                redact_json_value_one_way(Some(key.as_str()), entry, options);
+            }
+        }
+        serde_json::Value::Null | serde_json::Value::Bool(_) => {}
     }
 }
 
@@ -354,6 +426,26 @@ impl Keybox {
         options: RedactionOptions,
     ) -> Result<String> {
         self.redact_text(session, input, options, true)
+    }
+
+    /// JSON-aware reversible redaction: walks parsed JSON values inside a single
+    /// transaction so placeholders inside strings are properly JSON-escaped and
+    /// sensitive JSON numbers become valid JSON string placeholders.
+    pub fn redact_json(
+        &mut self,
+        session: SessionId,
+        input: &str,
+        options: RedactionOptions,
+    ) -> Result<String> {
+        let mut value: serde_json::Value =
+            serde_json::from_str(input).map_err(|_| Error::InvalidJson)?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        writable_session(&tx, &self.keys, self.replay_session, session)?;
+        redact_json_value_keybox(&tx, &self.keys, session, None, &mut value, options)?;
+        tx.commit()?;
+        serde_json::to_string(&value).map_err(|_| Error::InvalidJson)
     }
 
     fn redact_text(
@@ -583,6 +675,62 @@ fn redact_fragment(
         cursor = end;
     }
     result.push_str(&input[cursor..].replace(PREFIX, ESCAPE));
+    Ok(())
+}
+
+fn redact_fragment_field(
+    tx: &Transaction<'_>,
+    keys: &Keys,
+    session: SessionId,
+    field_key: Option<&str>,
+    input: &str,
+    options: RedactionOptions,
+    result: &mut String,
+) -> Result<()> {
+    let mut cursor = 0;
+    for (start, end, kind) in scanner::matches_field(field_key, input, options) {
+        result.push_str(&input[cursor..start].replace(PREFIX, ESCAPE));
+        result.push_str(&insert(tx, keys, session, kind, &input[start..end])?);
+        cursor = end;
+    }
+    result.push_str(&input[cursor..].replace(PREFIX, ESCAPE));
+    Ok(())
+}
+
+fn redact_json_value_keybox(
+    tx: &Transaction<'_>,
+    keys: &Keys,
+    session: SessionId,
+    field_key: Option<&str>,
+    value: &mut serde_json::Value,
+    options: RedactionOptions,
+) -> Result<()> {
+    match value {
+        serde_json::Value::String(text) => {
+            let mut out = String::with_capacity(text.len());
+            redact_fragment_field(tx, keys, session, field_key, text, options, &mut out)?;
+            *text = out;
+        }
+        serde_json::Value::Number(num) => {
+            let raw = num.to_string();
+            if !scanner::matches_field(field_key, &raw, options).is_empty() {
+                let mut out = String::with_capacity(raw.len());
+                redact_fragment_field(tx, keys, session, field_key, &raw, options, &mut out)?;
+                *value = serde_json::Value::String(out);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                redact_json_value_keybox(tx, keys, session, field_key, item, options)?;
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for (key, entry) in map.iter_mut() {
+                redact_json_value_keybox(tx, keys, session, Some(key.as_str()), entry, options)?;
+            }
+        }
+        serde_json::Value::Null | serde_json::Value::Bool(_) => {}
+    }
     Ok(())
 }
 

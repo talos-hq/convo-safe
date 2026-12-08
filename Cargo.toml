@@ -15,7 +15,7 @@ crate-type = ["rlib", "cdylib"]
 
 [features]
 default = ["server"]
-server = ["dep:serde_json"]
+server = []
 python = ["dep:pyo3"]
 
 [[bin]]
@@ -31,7 +31,7 @@ pyo3 = { version = "0.26", features = ["abi3-py310"], optional = true }
 regex = "1.11"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", optional = true }
+serde_json = "1"
 zeroize = "1.8"
 
 [workspace.metadata.soldr]
