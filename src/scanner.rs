@@ -421,6 +421,57 @@ fn yaml_secrets(text: &str, indicators: &mut Vec<usize>) -> Vec<(usize, usize, S
         .collect()
 }
 
+fn long_id_spans(text: &str, emails: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    static LONG_ID: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"[0-9]{9,}").expect("static long-id pattern"));
+    LONG_ID
+        .find_iter(text)
+        .filter_map(|candidate| {
+            let start = candidate.start();
+            let end = candidate.end();
+            let valid = bounded(text, start, end)
+                && !text[..start].ends_with('.')
+                && !text[end..].starts_with('.')
+                && !inside_email(emails, start, end);
+            valid.then_some((start, end))
+        })
+        .collect()
+}
+
+pub(crate) fn matches_field(
+    field_key: Option<&str>,
+    text: &str,
+    options: RedactionOptions,
+) -> Vec<(usize, usize, SecretType)> {
+    let Some(key) = field_key.filter(|k| !k.is_empty()) else {
+        return matches(text, options);
+    };
+    let quoted = !text.contains(['"', '\r', '\n']);
+    let prefix = if quoted {
+        format!("{key}: \"")
+    } else {
+        format!("{key}: ")
+    };
+    let mut combined = String::with_capacity(prefix.len() + text.len() + usize::from(quoted));
+    combined.push_str(&prefix);
+    combined.push_str(text);
+    if quoted {
+        combined.push('"');
+    }
+    let start_offset = prefix.len();
+    let end_offset = start_offset + text.len();
+    matches(&combined, options)
+        .into_iter()
+        .filter_map(|(start, end, kind)| {
+            (start >= start_offset && end <= end_offset).then_some((
+                start - start_offset,
+                end - start_offset,
+                kind,
+            ))
+        })
+        .collect()
+}
+
 pub(crate) fn matches(text: &str, options: RedactionOptions) -> Vec<(usize, usize, SecretType)> {
     use SecretType::*;
     let urls = urls(text);
@@ -467,9 +518,23 @@ pub(crate) fn matches(text: &str, options: RedactionOptions) -> Vec<(usize, usiz
             }
         }
     }
-    // Keep the earliest category (or longest at a shared start) and cover
-    // the union so an overlapping detector cannot expose a secret's tail.
-    found.sort_by_key(|(start, end, _)| (*start, std::cmp::Reverse(*end)));
+    if options.redact_long_ids {
+        found.extend(
+            long_id_spans(text, &emails)
+                .into_iter()
+                .map(|(start, end)| (start, end, NumericId)),
+        );
+    }
+    // Keep the earliest category (or longest at a shared start), preferring
+    // specific detectors over generic NumericId on equal spans, and cover the
+    // union so an overlapping detector cannot expose a secret's tail.
+    found.sort_by_key(|(start, end, kind)| {
+        (
+            *start,
+            std::cmp::Reverse(*end),
+            u8::from(*kind == NumericId),
+        )
+    });
     let mut merged: Vec<(usize, usize, SecretType)> = Vec::new();
     for span in found {
         if let Some(last) = merged.last_mut()

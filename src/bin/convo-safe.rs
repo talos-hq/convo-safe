@@ -1,5 +1,7 @@
 use chacha20poly1305::aead::{OsRng, rand_core::RngCore};
-use convo_safe::{Keybox, RedactionOptions, SecretType, SessionId};
+use convo_safe::{
+    Keybox, RedactionOptions, SecretType, SessionId, redact_json_one_way, redact_one_way,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -24,6 +26,8 @@ enum Request {
         session_log: PathBuf,
         #[serde(default)]
         redact_email: bool,
+        #[serde(default)]
+        redact_long_ids: bool,
     },
     GetOrCreate {
         session: SessionId,
@@ -31,6 +35,10 @@ enum Request {
         secret: String,
     },
     Redact {
+        session: SessionId,
+        text: String,
+    },
+    RedactJson {
         session: SessionId,
         text: String,
     },
@@ -63,9 +71,10 @@ impl Drop for Request {
     fn drop(&mut self) {
         match self {
             Self::GetOrCreate { secret, .. } => secret.zeroize(),
-            Self::Chunk { text, .. } | Self::Redact { text, .. } | Self::Restore { text, .. } => {
-                text.zeroize()
-            }
+            Self::Chunk { text, .. }
+            | Self::Redact { text, .. }
+            | Self::RedactJson { text, .. }
+            | Self::Restore { text, .. } => text.zeroize(),
             _ => {}
         }
     }
@@ -115,6 +124,7 @@ impl Worker {
             Request::CreateSession {
                 session_log,
                 redact_email,
+                redact_long_ids,
             } => {
                 if self.active.len() >= MAX_SESSIONS {
                     return Err("too many open sessions".into());
@@ -129,6 +139,7 @@ impl Worker {
                         log: session_log.clone(),
                         options: RedactionOptions {
                             redact_email: *redact_email,
+                            redact_long_ids: *redact_long_ids,
                         },
                         pending: None,
                     },
@@ -137,6 +148,7 @@ impl Worker {
             }
             Request::GetOrCreate { session, .. }
             | Request::Redact { session, .. }
+            | Request::RedactJson { session, .. }
             | Request::BeginMessage { session }
             | Request::Chunk { session, .. }
             | Request::FinishMessage { session }
@@ -174,6 +186,18 @@ impl Worker {
             Request::Redact { text, .. } => {
                 check_input(text)?;
                 redact(&mut self.keybox, session, state, text)
+            }
+            Request::RedactJson { text, .. } => {
+                check_input(text)?;
+                let redacted = self
+                    .keybox
+                    .redact_json(session, text, state.options)
+                    .map_err(storage_error)?;
+                let reply = text_reply(redacted)?;
+                self.keybox
+                    .checkpoint(session, &state.log)
+                    .map_err(storage_error)?;
+                Ok(reply)
             }
             Request::BeginMessage { .. } => {
                 if state.pending.is_some() {
@@ -345,8 +369,35 @@ fn read_key(path: &Path) -> Result<Zeroizing<[u8; 32]>, &'static str> {
     Ok(key)
 }
 
-const USAGE: &str =
-    "usage: convo-safe init-key KEY_FILE | convo-safe serve DB_FILE KEY_FILE [--allow-restore]";
+const USAGE: &str = "usage: convo-safe redact [--redact-email] [--redact-long-ids] [--json] | convo-safe init-key KEY_FILE | convo-safe serve DB_FILE KEY_FILE [--allow-restore]";
+
+fn run_keyless_redact(flags: &[OsString]) -> Result<(), String> {
+    let mut options = RedactionOptions::default();
+    let mut json_mode = false;
+    for flag in flags {
+        match flag.to_str() {
+            Some("--redact-email") => options.redact_email = true,
+            Some("--redact-long-ids") => options.redact_long_ids = true,
+            Some("--json") => json_mode = true,
+            _ => return Err(USAGE.to_owned()),
+        }
+    }
+    let mut input = Zeroizing::new(String::new());
+    io::stdin()
+        .take(MAX_INPUT as u64 + 1)
+        .read_to_string(&mut input)
+        .map_err(|_| "stdio transport failed".to_owned())?;
+    check_input(&input)?;
+    let redacted = if json_mode {
+        redact_json_one_way(&input, options).map_err(storage_error)?
+    } else {
+        redact_one_way(&input, options)
+    };
+    let mut out = io::stdout().lock();
+    out.write_all(redacted.as_bytes())
+        .and_then(|()| out.flush())
+        .map_err(|_| "stdio transport failed".to_owned())
+}
 
 fn run(args: &[OsString]) -> Result<(), String> {
     match args {
@@ -354,6 +405,7 @@ fn run(args: &[OsString]) -> Result<(), String> {
             println!("{USAGE}");
             Ok(())
         }
+        [cmd, flags @ ..] if cmd == "redact" => run_keyless_redact(flags),
         [cmd, key] if cmd == "init-key" => Ok(create_key(Path::new(key))?),
         [cmd, db, key, flags @ ..] if cmd == "serve" => {
             let mode = match flags {

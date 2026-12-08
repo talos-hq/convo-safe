@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from convo_safe import Keybox, SecretType
+from convo_safe import Keybox, SecretType, redact_json_one_way, redact_one_way
 from convo_safe.replay import ReplayBindingError, open_bound_replay, replay_binding
 
 
@@ -212,8 +212,61 @@ def test_bound_replay():
                 raise AssertionError("accepted an invalid replay binding")
 
 
+def test_keyless_and_json_tool_args():
+    """Verify keyless one-way mode, long IDs, and JSON-safe tool arguments (#22)."""
+    raw_args = json.dumps(
+        {
+            "identifier": 2025550100,
+            "run_id": 46090233388,
+            "limit": 25,
+            "email": "ops@example.org",
+            "cmd": "gh run view 46090233388 --job 140809189079",
+            "version": "2.2.3.3",
+        }
+    )
+    redacted_json = redact_json_one_way(
+        raw_args, redact_email=True, redact_long_ids=True
+    )
+    parsed = json.loads(redacted_json)
+    assert parsed["identifier"] == "[REDACTED:PHONE]"
+    assert parsed["run_id"] == "[REDACTED:NUMERIC_ID]"
+    assert parsed["limit"] == 25
+    assert parsed["email"] == "[REDACTED:EMAIL]"
+    assert parsed["version"] == "2.2.3.3"
+    assert "46090233388" not in parsed["cmd"]
+    assert "140809189079" not in parsed["cmd"]
+
+    assert (
+        redact_one_way(
+            "run 139196685827 id 840157127022 version 2.2.3.3",
+            redact_long_ids=True,
+        )
+        == "run [REDACTED:NUMERIC_ID] id [REDACTED:NUMERIC_ID] version 2.2.3.3"
+    )
+    assert SecretType.NUMERIC_ID == "NUMERIC_ID"
+
+    box = Keybox(":memory:", bytes(range(32)))
+    session = box.create_session()
+    sealed_json = box.redact_json(
+        session, raw_args, redact_email=True, redact_long_ids=True
+    )
+    sealed_parsed = json.loads(sealed_json)
+    assert sealed_parsed["limit"] == 25
+    assert box.restore(session, sealed_parsed["identifier"]) == "2025550100"
+
+    cli = subprocess.run(
+        ["convo-safe", "redact", "--redact-email", "--redact-long-ids", "--json"],
+        input=raw_args,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert json.loads(cli.stdout) == parsed
+
+
 if __name__ == "__main__":
     main()
     test_chat_replay()
     test_long_compressed_resume()
     test_bound_replay()
+    test_keyless_and_json_tool_args()

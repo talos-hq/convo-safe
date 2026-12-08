@@ -369,7 +369,10 @@ fn appends_only_new_mappings_to_a_single_session_mirror_and_seals() {
         .redact_with_options(
             session,
             "Another email fixture@example.org",
-            convo_safe::RedactionOptions { redact_email: true },
+            convo_safe::RedactionOptions {
+                redact_email: true,
+                redact_long_ids: false,
+            },
         )
         .unwrap();
     source.finalize_replay(session, &log).unwrap();
