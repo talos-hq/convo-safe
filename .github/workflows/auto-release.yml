@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: forge-ci/ci.yml
-          ref: d9d461f85f12cffe65e05ec2d827083e635211ed
+          ref: ac7e6e6bf3c631a54578aad287584611188fd0be
           path: .ci-lint
           persist-credentials: false
       - name: Verify release artifact set

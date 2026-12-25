@@ -1,6 +1,6 @@
 schema = 3
 profile = "rust-pypi-app"
-linter = "forge-ci/ci.yml@d9d461f85f12cffe65e05ec2d827083e635211ed"
+linter = "forge-ci/ci.yml@ac7e6e6bf3c631a54578aad287584611188fd0be"
 
 [platforms.linux-x64]
 target = "x86_64-unknown-linux-gnu"
