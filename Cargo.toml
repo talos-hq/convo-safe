@@ -42,9 +42,7 @@ steps = ["fmt", "clippy", "python"]
 python = { basedpyright = { mode = "off" } }
 extra = [
   [
-    "uv",
-    "tool",
-    "run",
+    "uvx",
     "--isolated",
     "--no-config",
     "--from",

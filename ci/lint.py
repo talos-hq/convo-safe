@@ -90,11 +90,18 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         fp_active = status == 0
 
-    result = subprocess.run(
-        ["soldr", "lint", "--check", "--locked", "--all-features", *raw],
-        cwd=ROOT,
-        check=False,
-    )
+    if raw:
+        result = subprocess.run(
+            ["soldr", "lint", "--check", "--locked", "--all-features", *raw],
+            cwd=ROOT,
+            check=False,
+        )
+    else:
+        result = subprocess.run(
+            ["soldr", "lint", "--check", "--locked", "--all-features"],
+            cwd=ROOT,
+            check=False,
+        )
     if fp_active:
         fp_mark(success=result.returncode == 0)
     return result.returncode
