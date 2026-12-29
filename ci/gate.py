@@ -4,17 +4,22 @@ import argparse
 import subprocess
 
 
-def main():
+def main() -> None:
     """Run one lane or the entire local gate."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "lane", choices=("all", "lint", "unit", "smoke"), nargs="?", default="all"
     )
-    lane = parser.parse_args().lane
+    lane: str = parser.parse_args().lane
     if lane in ("all", "lint"):
         subprocess.run(["python3", "ci/lint.py"], check=True)
     if lane in ("all", "unit"):
-        subprocess.run(["soldr", "cargo", "test", "--locked"], check=True)
+        # Unify host target & features with `ci/lint.py` (`soldr lint`) to share
+        # a single Cargo build directory and zccache fingerprint (CMP-08).
+        subprocess.run(
+            ["soldr", "cargo", "test", "--locked", "--", "--quiet"],
+            check=True,
+        )
     if lane in ("all", "smoke"):
         subprocess.run(["python3", "ci/wheel.py", "smoke"], check=True)
 

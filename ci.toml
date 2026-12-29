@@ -24,9 +24,7 @@ ship = []
 max-binary = "40MB"
 max-total = "150MB"
 binaries = [
-    "convo-safe:test:credentials",
-    "convo-safe:test:pii",
-    "convo-safe:test:replay",
+    "convo-safe:test:integration",
 ]
 
 [suites]

@@ -37,6 +37,69 @@ zeroize = "1.8"
 [workspace.metadata.soldr]
 targets = ["x86_64-unknown-linux-gnu"]
 
+[workspace.metadata.soldr.lint]
+steps = ["fmt", "clippy", "python"]
+
+# CMP-04 (talos-hq/clud#3606): keep line-tables-only debuginfo for the crate,
+# drop external-dep DWARF, optimize build scripts/proc-macros, and optimize hot
+# SQLite, regex, hashing, and AEAD dependencies identically across dev and test
+# so both profiles share Cargo/zccache fingerprints.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.build-override]
+opt-level = 3
+debug = false
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.package.rusqlite]
+opt-level = 2
+
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
+[profile.dev.package.regex]
+opt-level = 2
+
+[profile.dev.package.regex-automata]
+opt-level = 2
+
+[profile.dev.package.blake3]
+opt-level = 3
+
+[profile.dev.package.chacha20poly1305]
+opt-level = 3
+
+[profile.test]
+debug = "line-tables-only"
+
+[profile.test.build-override]
+opt-level = 3
+debug = false
+
+[profile.test.package."*"]
+debug = false
+
+[profile.test.package.rusqlite]
+opt-level = 2
+
+[profile.test.package.libsqlite3-sys]
+opt-level = 3
+
+[profile.test.package.regex]
+opt-level = 2
+
+[profile.test.package.regex-automata]
+opt-level = 2
+
+[profile.test.package.blake3]
+opt-level = 3
+
+[profile.test.package.chacha20poly1305]
+opt-level = 3
+
 [lints]
 workspace = true
 

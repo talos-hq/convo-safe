@@ -33,3 +33,9 @@ extension-pkg-allow-list = ["convo_safe._native"]
 
 [tool.ruff.per-file-target-version]
 "ci/*.py" = "py311"
+
+[tool.basedpyright]
+include = ["ci", "python", "tests"]
+extraPaths = ["python", "tests"]
+pythonVersion = "3.10"
+typeCheckingMode = "standard"
