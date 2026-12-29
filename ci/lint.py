@@ -29,13 +29,6 @@ FP_EXCLUDES: tuple[str, ...] = (
     ".ci-lint",
     ".clud",
 )
-SOLDR_LINT_CMD: list[str] = [
-    "soldr",
-    "lint",
-    "--check",
-    "--locked",
-    "--all-features",
-]
 
 
 def _fp_base_cmd(cache_file: Path = FP_CACHE_FILE) -> list[str]:
@@ -87,8 +80,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         fp_active = status == 0
 
-    cmd = [*SOLDR_LINT_CMD, *raw]
-    result = subprocess.run(cmd, cwd=ROOT, check=False)
+    result = subprocess.run(
+        ["soldr", "lint", "--check", "--locked", "--all-features", *raw],
+        cwd=ROOT,
+        check=False,
+    )
     if fp_active:
         fp_mark(success=result.returncode == 0)
     return result.returncode
