@@ -39,7 +39,23 @@ targets = ["x86_64-unknown-linux-gnu"]
 
 [workspace.metadata.soldr.lint]
 steps = ["fmt", "clippy", "python"]
-python = { pyrighter = { version = "0.4.0" } }
+python = { basedpyright = { mode = "off" } }
+extra = [
+  [
+    "uv",
+    "tool",
+    "run",
+    "--isolated",
+    "--no-config",
+    "--from",
+    "https://github.com/forge-ci/pyrighter/releases/download/v0.4.0/pyrighter-0.4.0-py3-none-any.whl",
+    "pyrighter",
+    "--project",
+    "pyproject.toml",
+    "--baselinemode",
+    "discard",
+  ],
+]
 
 # CMP-04 (talos-hq/clud#3606): keep line-tables-only debuginfo for the crate,
 # drop external-dep DWARF, optimize build scripts/proc-macros, and optimize hot
