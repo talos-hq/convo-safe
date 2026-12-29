@@ -9,6 +9,8 @@ from enum import Enum
 class EnvKey(Enum):
     """Environment variables read by convo-safe CI scripts (see docs/env.json)."""
 
+    GITHUB_EVENT_NAME = "GITHUB_EVENT_NAME"
+    GITHUB_OUTPUT = "GITHUB_OUTPUT"
     GITHUB_REF_NAME = "GITHUB_REF_NAME"
     GITHUB_REF_TYPE = "GITHUB_REF_TYPE"
 

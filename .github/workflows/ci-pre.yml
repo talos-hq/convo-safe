@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: forge-ci/ci.yml
-          ref: a4799b2851cee60d56936b08538de256cc60f438
+          ref: 80df3bd5d81d5c3ccf9a825f33eeaa7e55e65ba6
           path: .ci-lint
           persist-credentials: false
       - name: Forge CI precheck

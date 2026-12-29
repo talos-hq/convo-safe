@@ -43,7 +43,15 @@ def fp_check(cache_file: Path = FP_CACHE_FILE, root: Path = ROOT) -> int | None:
     cmd = [*_fp_base_cmd(cache_file), "check", "--root", str(root)]
     for pattern in FP_EXCLUDES:
         cmd.extend(["--exclude", pattern])
-    result = subprocess.run(cmd, cwd=root, capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        cmd,
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
     if result.returncode in (0, 1):
         return result.returncode
     return None
@@ -60,6 +68,8 @@ def fp_mark(success: bool, cache_file: Path = FP_CACHE_FILE, root: Path = ROOT) 
         cwd=root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
 
@@ -80,11 +90,18 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         fp_active = status == 0
 
-    result = subprocess.run(
-        ["soldr", "lint", "--check", "--locked", "--all-features", *raw],
-        cwd=ROOT,
-        check=False,
-    )
+    if raw:
+        result = subprocess.run(
+            ["soldr", "lint", "--check", "--locked", "--all-features", *raw],
+            cwd=ROOT,
+            check=False,
+        )
+    else:
+        result = subprocess.run(
+            ["soldr", "lint", "--check", "--locked", "--all-features"],
+            cwd=ROOT,
+            check=False,
+        )
     if fp_active:
         fp_mark(success=result.returncode == 0)
     return result.returncode
