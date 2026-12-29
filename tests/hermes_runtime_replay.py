@@ -37,7 +37,7 @@ def write_parent(db):
 
 def compress_parent(db):
     """Rotate the live redacted prefix under Hermes's compression lease."""
-    from agent.protected_request import (  # pylint: disable=import-error,import-outside-toplevel
+    from agent.protected_request import (  # pyright: ignore[reportMissingImports]
         project_request,
         protected_child_config,
         session_request_keybox,
@@ -70,7 +70,7 @@ def compress_parent(db):
 
 def claim_parent_turn(db):
     """Make the admission owner differ from the eventual result's session."""
-    import hermes_state_runtime as runtime  # pylint: disable=import-error,import-outside-toplevel
+    import hermes_state_runtime as runtime  # pyright: ignore[reportMissingImports]
 
     epoch = runtime.begin_runtime_epoch(db, instance_id="conformance")
     runtime.admit_session_input(
@@ -86,8 +86,10 @@ def claim_parent_turn(db):
 
 def check_child_settlement(db, claim, box):
     """Persist a response containing a marker minted after the child fork."""
-    import hermes_state_runtime as runtime  # pylint: disable=import-error,import-outside-toplevel
-    from gateway.session_results import admission_result  # pylint: disable=import-error,import-outside-toplevel
+    import hermes_state_runtime as runtime  # pyright: ignore[reportMissingImports]
+    from gateway.session_results import (  # pyright: ignore[reportMissingImports]
+        admission_result,
+    )
 
     epoch, row = claim
     marker = box.redact_model_text(box.replay_session, SETTLED_EMAIL, redact_email=True)
@@ -107,7 +109,7 @@ def check_child_settlement(db, claim, box):
 
 def summarize_for_rotation(db, projected):
     """Use the real auxiliary boundary with a synthetic provider response."""
-    from agent.context_compressor import (  # pylint: disable=import-error,import-outside-toplevel
+    from agent.context_compressor import (  # pyright: ignore[reportMissingImports]
         ContextCompressor,
     )
 
@@ -138,7 +140,9 @@ def summarize_for_rotation(db, projected):
 
 def resume_child(db):
     """Ensure the restarted model history matches what the parent stored."""
-    from agent.protected_request import session_request_keybox  # pylint: disable=import-error,import-outside-toplevel
+    from agent.protected_request import (  # pyright: ignore[reportMissingImports]
+        session_request_keybox,
+    )
 
     assert db.resolve_resume_session_id("parent") == "child"
     parent = db.get_messages_as_conversation("parent")[0]["content"]
@@ -156,8 +160,12 @@ def resume_child(db):
 
 def divert_after_replacement():
     """Seed a failed handle's queue and run the gateway's recovery handler."""
-    from gateway.session import SessionStore  # pylint: disable=import-error,import-outside-toplevel
-    from hermes_state_errors import StateDbReplacedError  # pylint: disable=import-error,import-outside-toplevel
+    from gateway.session import (  # pyright: ignore[reportMissingImports]
+        SessionStore,
+    )
+    from hermes_state_errors import (  # pyright: ignore[reportMissingImports]
+        StateDbReplacedError,
+    )
 
     store = object.__new__(SessionStore)
     # Seed the failed handle's in-memory queue without reopening SQLite.
@@ -174,9 +182,15 @@ def divert_after_replacement():
 
 def recover_offline(root):
     """Verify both offline files and drain the spool after SQLite recovers."""
-    from gateway.shutdown_flush import drain_transcript_spool  # pylint: disable=import-error,import-outside-toplevel
-    from hermes_state import SessionDB  # pylint: disable=import-error,import-outside-toplevel
-    from hermes_state_replay import replay_log_path  # pylint: disable=import-error,import-outside-toplevel
+    from gateway.shutdown_flush import (  # pyright: ignore[reportMissingImports]
+        drain_transcript_spool,
+    )
+    from hermes_state import (  # pyright: ignore[reportMissingImports]
+        SessionDB,
+    )
+    from hermes_state_replay import (  # pyright: ignore[reportMissingImports]
+        replay_log_path,
+    )
 
     db_path, offline = root / "state.db", root / "offline-state.db"
     db_path.rename(offline)
@@ -189,6 +203,7 @@ def recover_offline(root):
     (spooled,) = (root / "pending_messages").glob("pending-*.json")
     spool = json.loads(spooled.read_text(encoding="utf-8-sig"))
     assert spool["data"]["message"] == record
+    assert box.replay_session is not None
     assert (
         box.restore_strict(box.replay_session, record["content"], 2**21)
         == PREFIX + PASSWORD
@@ -212,7 +227,9 @@ def recover_offline(root):
 PHASES = {"write": write_parent, "compress": compress_parent, "resume": resume_child}
 
 
-def check_restored_resume(root, *, key=MASTER, expect_failure=False):
+def check_restored_resume(
+    root: Path, *, key: bytes | None = MASTER, expect_failure: bool = False
+) -> None:
     """Check a relocated profile in a fresh process with independent config."""
     env = {
         **os.environ,
@@ -231,7 +248,9 @@ def check_restored_resume(root, *, key=MASTER, expect_failure=False):
 
 def check_profile_backup(root):
     """Restore a quiescent profile and reject incomplete or mismatched copies."""
-    from hermes_state_replay import replay_log_path  # pylint: disable=import-error,import-outside-toplevel
+    from hermes_state_replay import (  # pyright: ignore[reportMissingImports]
+        replay_log_path,
+    )
 
     with TemporaryDirectory() as directory:
         restored = Path(directory) / "restored"
@@ -256,8 +275,12 @@ def check_profile_backup(root):
 
 def run_phase(phase):
     """Open runtime state only in the isolated child process."""
-    from hermes_state import SessionDB  # pylint: disable=import-error,import-outside-toplevel
-    from hermes_state_replay import ProtectedReplayError  # pylint: disable=import-error,import-outside-toplevel
+    from hermes_state import (  # pyright: ignore[reportMissingImports]
+        SessionDB,
+    )
+    from hermes_state_replay import (  # pyright: ignore[reportMissingImports]
+        ProtectedReplayError,
+    )
 
     root = Path(os.environ["HERMES_HOME"])
     if phase == "backup":

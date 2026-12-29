@@ -17,8 +17,26 @@ ERROR_EMAIL = "failure@example.org"
 MODEL = "fixture-model"
 
 
+class FixtureServer(ThreadingHTTPServer):
+    """Loopback HTTP server recording submitted requests."""
+
+    captured: list[dict[str, object]]
+    fail_requests: bool
+
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        handler_cls: type[BaseHTTPRequestHandler],
+    ) -> None:
+        super().__init__(server_address, handler_cls)
+        self.captured = []
+        self.fail_requests = False
+
+
 class FixtureProvider(BaseHTTPRequestHandler):
     """Capture every request body and return a synthetic assistant reply."""
+
+    server: FixtureServer  # type: ignore[assignment]
 
     def _json(self, response, status=200):
         body = json.dumps(response).encode()
@@ -172,10 +190,8 @@ def main():
     """Run the fixture with a disposable Hermes profile and stop only its gateway."""
     with (
         TemporaryDirectory() as directory,
-        ThreadingHTTPServer(("127.0.0.1", 0), FixtureProvider) as server,
+        FixtureServer(("127.0.0.1", 0), FixtureProvider) as server,
     ):
-        server.captured = []
-        server.fail_requests = False
         fixture = Thread(target=server.serve_forever, daemon=True)
         fixture.start()
         root = Path(directory)

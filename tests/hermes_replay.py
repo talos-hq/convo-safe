@@ -38,6 +38,7 @@ def compress_parent(root, db):
     assert db.try_acquire_compression_lock("parent", holder)
     parent = Keybox.resume_replay(root / "parent.jsonl", MASTER)
     scope = parent.replay_session
+    assert scope is not None
     projected = db.get_messages("parent")[0]["content"]
     assert projected == (root / "expected-prefix.txt").read_text(encoding="utf-8")
     assert parent.redact_model_text(scope, projected) == projected
@@ -71,7 +72,7 @@ def publish_child(db, holder, summary, model_config, *, system_prompt=None):
 
 def assert_stale_lease_keeps_parent(db, parent, projected, summary, binding):
     """A rejected publish must leave the parent active and its sidecar writable."""
-    from hermes_state_errors import (  # pylint: disable=import-error,import-outside-toplevel
+    from hermes_state_errors import (  # pyright: ignore[reportMissingImports]
         CompressionSessionBusyError,
     )
 
@@ -103,6 +104,7 @@ def resume_child(root, db):
     binding = db.get_session_model_config_value(tip, "replay_binding")
     child = open_bound_replay(root / "child.jsonl", MASTER, binding, writable=True)
     scope = child.replay_session
+    assert scope is not None
     summary = db.get_messages(tip)[0]["content"]
     sibling = Keybox.open_replay(root / "sibling.jsonl", MASTER)
     assert sibling.replay_sidecar_id != binding["sidecar"]
@@ -153,7 +155,9 @@ def main():
     args = parser.parse_args()
     if args.phase:
         # Import after the child inherits the isolated profile.
-        from hermes_state import SessionDB  # pylint: disable=import-error,import-outside-toplevel
+        from hermes_state import (  # pyright: ignore[reportMissingImports]
+            SessionDB,
+        )
 
         root = Path(os.environ["HERMES_HOME"])
         db = SessionDB(db_path=root / "state.db")

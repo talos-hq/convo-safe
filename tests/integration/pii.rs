@@ -301,7 +301,7 @@ fn recognizes_labelled_routing_number() {
 fn round_trips_the_attributed_pii_fixture_corpus() {
     let mut keybox = Keybox::open(":memory:", &KEY).unwrap();
     let session = keybox.create_session().unwrap();
-    for (line_number, line) in include_str!("fixtures/pii.tsv").lines().enumerate() {
+    for (line_number, line) in include_str!("../fixtures/pii.tsv").lines().enumerate() {
         let fields: Vec<_> = line.split('\t').collect();
         match fields.as_slice() {
             ["KEEP", text] => assert_eq!(
