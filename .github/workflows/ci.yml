@@ -20,7 +20,7 @@ jobs:
 
   verify:
     needs: ci-pre
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.FORGE_QUICK_LABELS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.FORGE_QUICK_LABELS) || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: forge-ci/ci.yml
-          ref: d9d461f85f12cffe65e05ec2d827083e635211ed
+          ref: a4799b2851cee60d56936b08538de256cc60f438
           path: .ci-lint
           persist-credentials: false
       - name: Verify local gate attestation
