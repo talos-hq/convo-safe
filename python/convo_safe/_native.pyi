@@ -1,3 +1,4 @@
+from enum import Enum
 from os import PathLike
 
 def redact_one_way(
@@ -28,7 +29,7 @@ class Keybox:
         self, session: int, session_log: str | PathLike[str]
     ) -> None: ...
     def create_session(self) -> int: ...
-    def get_or_create(self, session: int, kind: str, secret: str) -> str: ...
+    def get_or_create(self, session: int, kind: str | Enum, secret: str) -> str: ...
     def redact(
         self,
         session: int,

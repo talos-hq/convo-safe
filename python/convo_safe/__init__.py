@@ -10,7 +10,7 @@ from ._native import (  # pylint: disable=import-error
 )
 
 
-class SecretType(str, Enum):
+class SecretType(Enum):
     """Secret categories accepted by Keybox.get_or_create."""
 
     PHONE = "PHONE"

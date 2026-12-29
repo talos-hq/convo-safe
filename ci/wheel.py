@@ -1,18 +1,30 @@
 """Build and test the installed Convo Safe wheel."""
 
+from __future__ import annotations
+
 import argparse
-import os
 import re
 import subprocess
 import tempfile
 import tomllib
 import zipfile
+from enum import Enum
 from pathlib import Path
+
+from _env import EnvKey
+from _env import get as env_get
 
 TARGET = "x86_64-unknown-linux-gnu"
 
 
-def check_wheel(wheel, release):
+class Mode(Enum):
+    """Wheel build modes supported by this script."""
+
+    SMOKE = "smoke"
+    RELEASE = "release"
+
+
+def check_wheel(wheel: Path, release: bool) -> None:
     """Verify both native files and the release libc floor."""
     if "-cp310-abi3-" not in wheel.name:
         raise ValueError(f"unexpected wheel ABI: {wheel.name}")
@@ -40,7 +52,7 @@ def check_wheel(wheel, release):
                         raise ValueError(f"{member} requires glibc {major}.{minor}")
 
 
-def check_release(out):
+def check_release(out: Path) -> None:
     """Check release inputs before building artifacts."""
     version = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))[
         "project"
@@ -48,16 +60,16 @@ def check_release(out):
     crate_version = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))[
         "package"
     ]["version"]
-    tag = os.environ.get("GITHUB_REF_NAME")
+    tag = env_get(EnvKey.GITHUB_REF_NAME)
     if version != crate_version or (
-        os.environ.get("GITHUB_REF_TYPE") == "tag" and tag != f"v{version}"
+        env_get(EnvKey.GITHUB_REF_TYPE) == "tag" and tag != f"v{version}"
     ):
         raise ValueError("release tag and manifest versions must agree")
     if out.exists() and any(out.iterdir()):
         raise ValueError("release artifact directory must be empty")
 
 
-def build(out, release):
+def build(out: Path, release: bool) -> None:
     """Build the wheel and smoke-test each selected Python version."""
     if release:
         check_release(out)
@@ -109,13 +121,14 @@ def build(out, release):
         )
 
 
-def main():
+def main() -> None:
     """Run quick wheel smoke or stage the release artifacts."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("smoke", "release"))
+    parser.add_argument("mode", choices=[m.value for m in Mode])
     parser.add_argument("--out", type=Path, default=Path("dist/release"))
     args = parser.parse_args()
-    if args.mode == "release":
+    mode = Mode(args.mode)
+    if mode is Mode.RELEASE:
         build(args.out, release=True)
     else:
         with tempfile.TemporaryDirectory() as directory:

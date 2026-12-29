@@ -7,7 +7,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from convo_safe import Keybox, SecretType, redact_json_one_way, redact_one_way
-from convo_safe.replay import ReplayBindingError, open_bound_replay, replay_binding
+from convo_safe.replay import (
+    ReplayBinding,
+    ReplayBindingError,
+    open_bound_replay,
+    replay_binding,
+)
 
 
 def main():
@@ -26,6 +31,7 @@ def main():
         assert "(555)124-4856" not in redacted
         assert "fixture@example.org" not in redacted
         assert box.get_or_create(session, SecretType.PHONE, "(555)124-4856") in redacted
+        assert box.get_or_create(session, "PHONE", "(555)124-4856") in redacted
         box.checkpoint(session, log)
         assert Keybox.open_replay(log, master).restore(session, redacted) == original
         box.finalize_replay(session, log)
@@ -200,9 +206,12 @@ def test_bound_replay():
         source.checkpoint(scope, log)
         box = Keybox.open_replay(log, master)
         binding = replay_binding(box)
+        typed_binding = ReplayBinding.from_keybox(box)
+        assert typed_binding.to_dict() == binding
         box.fork_replay(sibling)
         Keybox.open_replay(sibling, master).validate_references(scope, projected)
         assert open_bound_replay(log, master, binding).replay_session == scope
+        assert open_bound_replay(log, master, typed_binding).replay_session == scope
         for path, expected in ((sibling, binding), (log, None), (log, {})):
             try:
                 open_bound_replay(path, master, expected, writable=True)
@@ -243,7 +252,8 @@ def test_keyless_and_json_tool_args():
         )
         == "run [REDACTED:NUMERIC_ID] id [REDACTED:NUMERIC_ID] version 2.2.3.3"
     )
-    assert SecretType.NUMERIC_ID == "NUMERIC_ID"
+    assert SecretType.NUMERIC_ID.value == "NUMERIC_ID"
+    assert not isinstance(SecretType.NUMERIC_ID, str)
 
     box = Keybox(":memory:", bytes(range(32)))
     session = box.create_session()
