@@ -40,6 +40,8 @@ def main():
             ["convo-safe", "replay", log, key_file],
             input=f"{request}\n",
             text=True,
+            encoding="utf-8",
+            errors="replace",
             capture_output=True,
             check=True,
         )
@@ -70,6 +72,8 @@ def test_chat_replay():
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         ) as worker:
             session = worker_round_trip(
                 worker,
@@ -268,6 +272,8 @@ def test_keyless_and_json_tool_args():
         ["convo-safe", "redact", "--redact-email", "--redact-long-ids", "--json"],
         input=raw_args,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         capture_output=True,
         check=True,
     )

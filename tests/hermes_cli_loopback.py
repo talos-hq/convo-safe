@@ -36,7 +36,7 @@ class FixtureServer(ThreadingHTTPServer):
 class FixtureProvider(BaseHTTPRequestHandler):
     """Capture every request body and return a synthetic assistant reply."""
 
-    server: FixtureServer  # type: ignore[assignment]
+    server: FixtureServer  # pyright: ignore[reportIncompatibleVariableOverride]
 
     def _json(self, response, status=200):
         body = json.dumps(response).encode()
@@ -125,6 +125,8 @@ def check_turn(env, captured, *, expect_failure=False):
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=90,
     )
     session = created.stdout.strip().splitlines()[-1]
@@ -141,6 +143,8 @@ def check_turn(env, captured, *, expect_failure=False):
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=120,
         check=False,
     )

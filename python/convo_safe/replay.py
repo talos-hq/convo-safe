@@ -5,8 +5,17 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from os import PathLike
+from typing import TypedDict
 
 from . import Keybox
+
+
+class ReplayBindingDict(TypedDict):
+    """JSON-compatible wire mapping for transcript replay metadata."""
+
+    scope: int
+    lineage: str
+    sidecar: str
 
 
 class ReplayBindingError(ValueError):
@@ -32,7 +41,7 @@ class ReplayBinding:
         return cls(scope=scope, lineage=lineage, sidecar=sidecar)
 
     @classmethod
-    def parse(cls, raw: object) -> ReplayBinding:
+    def parse(cls, raw: object) -> ReplayBinding:  # pyrighter: edge
         """Parse a ReplayBinding from an existing instance or JSON mapping."""
         if isinstance(raw, cls):
             return raw
@@ -50,7 +59,7 @@ class ReplayBinding:
             raise ReplayBindingError("saved transcript has no valid replay binding")
         return cls(scope=scope, lineage=lineage, sidecar=sidecar)
 
-    def to_dict(self) -> dict[str, int | str]:
+    def to_dict(self) -> ReplayBindingDict:
         """Return the JSON-compatible wire mapping for transcript metadata."""
         return {
             "scope": self.scope,
@@ -59,7 +68,7 @@ class ReplayBinding:
         }
 
 
-def replay_binding(keybox: Keybox) -> dict[str, int | str]:
+def replay_binding(keybox: Keybox) -> ReplayBindingDict:
     """Return JSON-compatible metadata for an opened, identified sidecar."""
     return ReplayBinding.from_keybox(keybox).to_dict()
 
@@ -67,7 +76,7 @@ def replay_binding(keybox: Keybox) -> dict[str, int | str]:
 def open_bound_replay(
     session_log: str | PathLike[str],
     master_key: bytes,
-    expected_binding: ReplayBinding | Mapping[str, object] | None,
+    expected_binding: object,
     *,
     writable: bool = False,
 ) -> Keybox:
@@ -88,6 +97,7 @@ def open_bound_replay(
 
 __all__ = [
     "ReplayBinding",
+    "ReplayBindingDict",
     "ReplayBindingError",
     "open_bound_replay",
     "replay_binding",

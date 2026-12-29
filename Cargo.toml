@@ -39,6 +39,7 @@ targets = ["x86_64-unknown-linux-gnu"]
 
 [workspace.metadata.soldr.lint]
 steps = ["fmt", "clippy", "python"]
+python = { pyrighter = { version = "0.4.0" } }
 
 # CMP-04 (talos-hq/clud#3606): keep line-tables-only debuginfo for the crate,
 # drop external-dep DWARF, optimize build scripts/proc-macros, and optimize hot

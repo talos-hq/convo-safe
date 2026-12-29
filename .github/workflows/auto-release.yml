@@ -13,14 +13,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # ci-plan: ci/release_plan.py::ReleasePlan
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Compute typed release plan
+        id: plan
+        run: python3 ci/release_plan.py
       - name: Confirm release commit is on main
         if: github.event_name == 'push'
         run: git merge-base --is-ancestor HEAD origin/main
@@ -37,7 +43,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: forge-ci/ci.yml
-          ref: a4799b2851cee60d56936b08538de256cc60f438
+          ref: 80df3bd5d81d5c3ccf9a825f33eeaa7e55e65ba6
           path: .ci-lint
           persist-credentials: false
       - name: Verify release artifact set
@@ -54,7 +60,7 @@ jobs:
           retention-days: 3
 
   publish:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: ${{ fromJSON(needs.build.outputs.plan).should_publish }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10

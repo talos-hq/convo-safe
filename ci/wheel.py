@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import tomllib
 import zipfile
+from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
@@ -45,24 +46,40 @@ def check_wheel(wheel: Path, release: bool) -> None:
                 binary = Path(directory, Path(member).name)
                 binary.write_bytes(data)
                 versions = subprocess.check_output(
-                    ["readelf", "--version-info", binary], text=True
+                    ["readelf", "--version-info", binary],
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
                 )
                 for major, minor in re.findall(r"GLIBC_(\d+)\.(\d+)", versions):
                     if (int(major), int(minor)) > (2, 17):
                         raise ValueError(f"{member} requires glibc {major}.{minor}")
 
 
+@dataclass(frozen=True, slots=True)
+class ManifestVersions:
+    """Package versions parsed from pyproject.toml and Cargo.toml."""
+
+    project: str
+    crate: str
+
+
+def parse_manifest_versions() -> ManifestVersions:
+    """Parse package versions from pyproject.toml and Cargo.toml."""
+    pyproject = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+    cargo = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
+    return ManifestVersions(
+        project=str(pyproject["project"]["version"]),
+        crate=str(cargo["package"]["version"]),
+    )
+
+
 def check_release(out: Path) -> None:
     """Check release inputs before building artifacts."""
-    version = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))[
-        "project"
-    ]["version"]
-    crate_version = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))[
-        "package"
-    ]["version"]
+    versions = parse_manifest_versions()
     tag = env_get(EnvKey.GITHUB_REF_NAME)
-    if version != crate_version or (
-        env_get(EnvKey.GITHUB_REF_TYPE) == "tag" and tag != f"v{version}"
+    if versions.project != versions.crate or (
+        env_get(EnvKey.GITHUB_REF_TYPE) == "tag" and tag != f"v{versions.project}"
     ):
         raise ValueError("release tag and manifest versions must agree")
     if out.exists() and any(out.iterdir()):
