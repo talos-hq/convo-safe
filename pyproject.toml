@@ -36,6 +36,6 @@ extension-pkg-allow-list = ["convo_safe._native"]
 
 [tool.basedpyright]
 include = ["ci", "python", "tests"]
-extraPaths = ["python", "tests"]
+extraPaths = ["python", "tests", "ci"]
 pythonVersion = "3.10"
 typeCheckingMode = "standard"

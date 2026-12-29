@@ -2,8 +2,7 @@ use chacha20poly1305::aead::{OsRng, rand_core::RngCore};
 use convo_safe::{
     Keybox, RedactionOptions, SecretType, SessionId, redact_json_one_way, redact_one_way,
 };
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     env,
@@ -80,6 +79,42 @@ impl Drop for Request {
     }
 }
 
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Response {
+    Session { session: SessionId },
+    Placeholder { placeholder: String },
+    Text { text: String },
+    Ok { ok: bool },
+    Error { error: String },
+}
+
+impl Response {
+    const fn ok() -> Self {
+        Self::Ok { ok: true }
+    }
+
+    fn error(message: impl Into<String>) -> Self {
+        Self::Error {
+            error: message.into(),
+        }
+    }
+}
+
+impl Zeroize for Response {
+    fn zeroize(&mut self) {
+        if let Self::Text { text } = self {
+            text.zeroize();
+        }
+    }
+}
+
+impl Drop for Response {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
+}
+
 struct Active {
     log: PathBuf,
     options: RedactionOptions,
@@ -104,7 +139,7 @@ impl Worker {
         clippy::too_many_lines,
         reason = "Keep worker request dispatch and state transitions together"
     )]
-    fn handle(&mut self, request: &Request) -> Result<Value, String> {
+    fn handle(&mut self, request: &Request) -> Result<Response, String> {
         if let Request::Restore { session, text } = request {
             return if self.mode == Mode::Redact {
                 Err("restore is disabled".into())
@@ -144,7 +179,7 @@ impl Worker {
                         pending: None,
                     },
                 );
-                return Ok(json!({ "session": session }));
+                return Ok(Response::Session { session });
             }
             Request::GetOrCreate { session, .. }
             | Request::Redact { session, .. }
@@ -181,7 +216,7 @@ impl Worker {
                 self.keybox
                     .checkpoint(session, &state.log)
                     .map_err(storage_error)?;
-                Ok(json!({ "placeholder": placeholder }))
+                Ok(Response::Placeholder { placeholder })
             }
             Request::Redact { text, .. } => {
                 check_input(text)?;
@@ -204,7 +239,7 @@ impl Worker {
                     return Err("a message is already open".into());
                 }
                 state.pending = Some(Zeroizing::new(String::new()));
-                Ok(json!({ "ok": true }))
+                Ok(Response::ok())
             }
             Request::Chunk { text, .. } => {
                 let pending = state.pending.as_mut().ok_or("no open message")?;
@@ -214,7 +249,7 @@ impl Worker {
                     return Err("pending message capacity exceeded".into());
                 }
                 pending.push_str(text);
-                Ok(json!({ "ok": true }))
+                Ok(Response::ok())
             }
             Request::FinishMessage { .. } => {
                 let text = state.pending.as_ref().ok_or("no open message")?;
@@ -224,13 +259,13 @@ impl Worker {
             }
             Request::AbortMessage { .. } => {
                 state.pending = None;
-                Ok(json!({ "ok": true }))
+                Ok(Response::ok())
             }
             Request::Checkpoint { .. } => {
                 self.keybox
                     .checkpoint(session, &state.log)
                     .map_err(storage_error)?;
-                Ok(json!({ "ok": true }))
+                Ok(Response::ok())
             }
             Request::EndSession { .. } => {
                 if state.pending.is_some() {
@@ -240,7 +275,7 @@ impl Worker {
                     .finalize_replay(session, &state.log)
                     .map_err(storage_error)?;
                 self.active.remove(&session);
-                Ok(json!({ "ok": true }))
+                Ok(Response::ok())
             }
             _ => unreachable!("request handled before locating a session"),
         }
@@ -273,7 +308,7 @@ fn redact(
     session: SessionId,
     state: &Active,
     text: &str,
-) -> Result<Value, String> {
+) -> Result<Response, String> {
     let redacted = keybox
         .redact_with_options(session, text, state.options)
         .map_err(storage_error)?;
@@ -284,7 +319,7 @@ fn redact(
     Ok(reply)
 }
 
-fn text_reply(mut text: String) -> Result<Value, String> {
+fn text_reply(mut text: String) -> Result<Response, String> {
     // Count JSON escapes and leave space for the surrounding replay request.
     let encoded: usize = text
         .bytes()
@@ -298,7 +333,7 @@ fn text_reply(mut text: String) -> Result<Value, String> {
         text.zeroize();
         return Err("message exceeds replay capacity".into());
     }
-    Ok(json!({ "text": text }))
+    Ok(Response::Text { text })
 }
 
 fn serve(mut worker: Worker) -> Result<(), String> {
@@ -323,16 +358,12 @@ fn serve(mut worker: Worker) -> Result<(), String> {
             return worker.close();
         }
         let mut reply = match serde_json::from_slice::<Request>(&line) {
-            Ok(request) => worker
-                .handle(&request)
-                .unwrap_or_else(|error| json!({ "error": error })),
-            Err(_) => json!({ "error": "invalid request" }),
+            Ok(request) => worker.handle(&request).unwrap_or_else(Response::error),
+            Err(_) => Response::error("invalid request"),
         };
         line.zeroize();
         let written = serde_json::to_writer(&mut output, &reply);
-        if let Some(Value::String(text)) = reply.get_mut("text") {
-            text.zeroize();
-        }
+        reply.zeroize();
         written.map_err(|_| "stdio transport failed")?;
         output.write_all(b"\n").map_err(transport_error)?;
         output.flush().map_err(transport_error)?;

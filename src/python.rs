@@ -6,6 +6,18 @@ use pyo3::{
 use std::path::PathBuf;
 use zeroize::Zeroizing;
 
+fn extract_secret_type(kind: &Bound<'_, PyAny>) -> PyResult<crate::SecretType> {
+    if let Ok(raw) = kind.extract::<String>() {
+        return raw.parse().map_err(python_error);
+    }
+    let enum_cls = kind.py().import("enum")?.getattr("Enum")?;
+    if kind.is_instance(&enum_cls)? {
+        let raw: String = kind.getattr("value")?.extract()?;
+        return raw.parse().map_err(python_error);
+    }
+    Err(python_error(Error::InvalidType))
+}
+
 fn python_error(error: Error) -> PyErr {
     match error {
         Error::InvalidKey
@@ -118,9 +130,14 @@ impl PythonKeybox {
         self.0.create_session().map_err(python_error)
     }
 
-    fn get_or_create(&mut self, session: SessionId, kind: &str, secret: &str) -> PyResult<String> {
+    fn get_or_create(
+        &mut self,
+        session: SessionId,
+        kind: &Bound<'_, PyAny>,
+        secret: &str,
+    ) -> PyResult<String> {
         self.0
-            .get_or_create(session, kind.parse().map_err(python_error)?, secret)
+            .get_or_create(session, extract_secret_type(kind)?, secret)
             .map_err(python_error)
     }
 
