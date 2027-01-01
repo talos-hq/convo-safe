@@ -58,7 +58,7 @@ static CREDENTIAL_FIELDS: LazyLock<String> = LazyLock::new(|| {
 static YAML_SECRET: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
         r#"(?im)^(?P<indent>[ ]*)(?:-[ ]+)?["']?(?:{})["']?[ \t]*:[ \t]*(?P<indicator>[|>](?:[1-9][+-]?|[+-][1-9]?)?)[ \t]*(?:#[^\r\n]*)?\r?\n"#,
-        &*CREDENTIAL_FIELDS,
+        *CREDENTIAL_FIELDS,
     )).expect("static YAML scalar grammar")
 });
 
